@@ -10,10 +10,13 @@ import {
   type Backup,
   type Counts,
 } from '../db/backup'
-import { updateSettings } from '../db/db'
+import { listMeasurements } from '../db/body'
+import { getSettings, updateSettings } from '../db/db'
+import { listFullWorkouts } from '../db/workouts'
+import { bodyCsv, inDateRange, toCsv, workoutCsv } from '../lib/csv'
 import { fmtDateTime, toLocalInput } from '../lib/date'
 import { saveFile } from '../lib/device'
-import { Button, Page } from '../ui/controls'
+import { Button, Labeled, Page } from '../ui/controls'
 import { confirmDialog, toast } from '../ui/overlay'
 
 const countText = (c: Counts) =>
@@ -74,7 +77,7 @@ export function BackupPage() {
   }
 
   return (
-    <Page title="バックアップと復元">
+    <Page title="バックアップと出力">
       <section className="card space-y-3">
         <h2 className="font-bold">書き出す</h2>
         <p className="text-sub">
@@ -85,6 +88,7 @@ export function BackupPage() {
           バックアップを書き出す
         </Button>
       </section>
+      <CsvExport />
       <section className="card space-y-3">
         <h2 className="font-bold">復元する</h2>
         <label className="block">
@@ -122,5 +126,50 @@ export function BackupPage() {
         )}
       </section>
     </Page>
+  )
+}
+
+function CsvExport() {
+  const [from, setFrom] = useState('')
+  const [to, setTo] = useState('')
+  // 共有シートのため、これも先に読んでおく
+  const data = useLiveQuery(async () => ({
+    workouts: (await listFullWorkouts()).reverse(),
+    body: (await listMeasurements()).reverse(),
+    formula: (await getSettings()).oneRmFormula,
+  }))
+  const workouts = data?.workouts.filter((w) => inDateRange(w.workout.startedAt, from, to)) ?? []
+  const body = data?.body.filter((m) => inDateRange(m.measuredAt, from, to)) ?? []
+  const setCount = workouts.flatMap((w) => w.exercises).flatMap((e) => e.sets).length
+
+  const save = async (name: string, rows: Parameters<typeof toCsv>[0]) => {
+    const range = from || to ? `-${from}_${to}` : ''
+    if (await saveFile(new File([toCsv(rows)], `kintore-${name}${range}.csv`, { type: 'text/csv' })))
+      toast('CSVを書き出しました')
+  }
+
+  return (
+    <section className="card space-y-3">
+      <h2 className="font-bold">表にして書き出す(CSV)</h2>
+      <p className="text-sub">Excelで開いたり、AIに渡したりするための形式です。復元には使えません。</p>
+      <div className="grid grid-cols-2 gap-3">
+        <Labeled label="いつから(空なら最初)">
+          <input type="date" className="field" value={from} max={to} onChange={(e) => setFrom(e.target.value)} />
+        </Labeled>
+        <Labeled label="いつまで(空なら最後)">
+          <input type="date" className="field" value={to} min={from} onChange={(e) => setTo(e.target.value)} />
+        </Labeled>
+      </div>
+      <Button
+        className="w-full"
+        disabled={!data || setCount === 0}
+        onClick={() => data && save('workouts', workoutCsv(workouts, data.formula))}
+      >
+        筋トレを書き出す({setCount}セット)
+      </Button>
+      <Button className="w-full" disabled={body.length === 0} onClick={() => save('body', bodyCsv(body))}>
+        体組成を書き出す({body.length}件)
+      </Button>
+    </section>
   )
 }

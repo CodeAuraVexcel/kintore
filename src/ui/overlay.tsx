@@ -60,7 +60,10 @@ export function Overlays() {
         className="pointer-events-none fixed inset-x-0 top-0 z-40 flex justify-center px-4 pt-[calc(env(safe-area-inset-top)+8px)]"
       >
         {t && (
-          <div className="pointer-events-auto flex min-h-12 max-w-md items-center gap-3 rounded-2xl border border-line bg-raised px-4 shadow-lg">
+          <div
+            // 押すものがないお知らせは、下にあるボタンの邪魔をしない
+            className={`${t.undo ? 'pointer-events-auto' : ''} flex min-h-12 max-w-md items-center gap-3 rounded-2xl border border-line bg-raised px-4 shadow-lg`}
+          >
             <span className="py-3">{t.text}</span>
             {t.undo && (
               <button

@@ -1,7 +1,7 @@
 import { useLiveQuery } from 'dexie-react-hooks'
 import { listMeasurements } from '../db/body'
 import { TIMINGS } from '../db/schema'
-import { getFullWorkout, isDone, listDoneWorkouts } from '../db/workouts'
+import { isDone, listFullWorkouts } from '../db/workouts'
 import { fmtDate, fmtDateTime, fmtDuration, fmtTime } from '../lib/date'
 import { fmt } from '../lib/number'
 import { go, replace } from '../lib/router'
@@ -34,10 +34,7 @@ const Empty = ({ text, action, to }: { text: string; action: string; to: string 
 const rowClass = 'card block min-h-12 active:opacity-70'
 
 function WorkoutList() {
-  const list = useLiveQuery(async () => {
-    const workouts = await listDoneWorkouts()
-    return Promise.all(workouts.map(async (w) => (await getFullWorkout(w.id))!))
-  })
+  const list = useLiveQuery(listFullWorkouts)
   if (!list) return null
   if (!list.length)
     return <Empty text="まだトレーニングの記録がありません。" action="ホームから始める" to="/" />

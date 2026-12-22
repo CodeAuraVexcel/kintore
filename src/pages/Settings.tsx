@@ -33,7 +33,7 @@ export function SettingsPage() {
         </a>
         <a href="#/backup" className={linkClass}>
           <span>
-            バックアップと復元
+            バックアップと出力
             <span className="block text-sm text-sub">
               最後:{settings.lastBackupAt ? fmtDateTime(settings.lastBackupAt) : 'まだありません'}
             </span>

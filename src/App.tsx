@@ -1,5 +1,5 @@
 import { useLiveQuery } from 'dexie-react-hooks'
-import { useEffect, type ReactNode } from 'react'
+import { lazy, Suspense, useEffect, type ReactNode } from 'react'
 import { getSettings } from './db/db'
 import { getActiveWorkout } from './db/workouts'
 import { requestPersist } from './lib/device'
@@ -8,7 +8,6 @@ import { usePath } from './lib/router'
 import { enableSoundOnTap } from './lib/sound'
 import { applyUpdate, useUpdateReady } from './lib/updates'
 import { useWakeLock } from './lib/wakeLock'
-import { AnalysisPage } from './pages/Analysis'
 import { BackupPage } from './pages/Backup'
 import { BodyFormPage } from './pages/BodyForm'
 import { ExerciseFormPage, ExercisesPage } from './pages/Exercises'
@@ -21,6 +20,9 @@ import { WorkoutDetailPage, WorkoutResultPage } from './pages/WorkoutDetail'
 import { Button } from './ui/controls'
 import { Overlays } from './ui/overlay'
 import { FloatingTimer, TimerBar } from './ui/TimerBar'
+
+// グラフの部品は大きいので、分析を開いたときに読み込む(圏外でも使えるよう保存はされる)
+const AnalysisPage = lazy(() => import('./pages/Analysis').then((m) => ({ default: m.AnalysisPage })))
 
 const TABS = [
   { path: '/', label: 'ホーム', icon: 'M3 11.5 12 4l9 7.5V20h-6v-6H9v6H3z' },
@@ -94,7 +96,9 @@ function Route({ path }: { path: string }) {
     case 'analysis':
       return (
         <TabLayout path="/analysis">
-          <AnalysisPage />
+          <Suspense>
+            <AnalysisPage />
+          </Suspense>
         </TabLayout>
       )
     case 'settings':

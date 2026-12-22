@@ -1,9 +1,10 @@
 import { useLiveQuery } from 'dexie-react-hooks'
 import { db, getSettings } from '../db/db'
-import { deleteWorkout, getFullWorkout, getPreviousRecord, isDone, workoutVolume } from '../db/workouts'
+import { deleteWorkout, getBrokenRecords, getFullWorkout, getPreviousRecord, isDone, workoutVolume } from '../db/workouts'
 import { fmtDateTime, fmtDuration } from '../lib/date'
 import { bestOneRm, intensity, isCounted, oneRmWeight, volumeOf, volumePerMinute, type Volume } from '../lib/calc'
 import { fmt, fmtDiff } from '../lib/number'
+import { RECORD_LABELS } from '../lib/records'
 import { go, replace } from '../lib/router'
 import { Button, Page } from '../ui/controls'
 import { confirmDialog, toast } from '../ui/overlay'
@@ -114,7 +115,7 @@ export function WorkoutResultPage({ id }: { id: string }) {
         return { id: e.id, name: e.snapshot.name, isTime: e.snapshot.loadType === 'time', volume, before }
       }),
     )
-    return { full, rows }
+    return { full, rows, broken: await getBrokenRecords(id, (await getSettings()).oneRmFormula) }
   }, [id])
   if (!data) return null
   const { workout, exercises } = data.full
@@ -148,6 +149,19 @@ export function WorkoutResultPage({ id }: { id: string }) {
           </div>
         )}
       </dl>
+      {data.broken.length > 0 && (
+        <section className="card mt-4">
+          <h2 className="text-sm text-sub">自己ベスト更新</h2>
+          <ul className="mt-2 space-y-2">
+            {data.broken.map((r) => (
+              <li key={r.exerciseId}>
+                <span className="font-bold">{r.name}</span>
+                <span className="block text-sm text-sub">{r.kinds.map((k) => RECORD_LABELS[k]).join('、')}</span>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
       <section className="card mt-4">
         <h2 className="text-sm text-sub">種目ごとの挙上量と前回との差</h2>
         <ul className="mt-2 space-y-2">

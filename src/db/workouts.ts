@@ -1,11 +1,13 @@
 import { sumVolumes, volumeOf } from '../lib/calc'
 import { roundTo } from '../lib/number'
+import { brokenRecords, sessionsOf, type RecordKind, type Session } from '../lib/records'
 import { db, newId, nowIso } from './db'
 import {
   exerciseSnapshotSchema,
   type Exercise,
   type ExerciseSnapshot,
   type LoadType,
+  type OneRmFormula,
   type SetRecord,
   type Template,
   type TemplateItem,
@@ -93,6 +95,73 @@ export const getPreviousSets = async (...args: Parameters<typeof getPreviousReco
 export function matchPrevious(sets: SetRecord[], previous: SetRecord[]): (SetRecord | null)[] {
   const count = { work: 0, warmup: 0 }
   return sets.map((s) => previous.filter((p) => p.kind === s.kind)[count[s.kind]++] ?? null)
+}
+
+/** 完了済みのトレーニングを新しい順に、中身ごとまとめて読む。1件ずつ読むより大幅に速い */
+export async function listFullWorkouts(): Promise<FullWorkout[]> {
+  return db.transaction('r', db.workouts, db.workoutExercises, db.sets, async () => {
+    const [workouts, wes, sets] = await Promise.all([
+      listDoneWorkouts(),
+      db.workoutExercises.toArray(),
+      db.sets.toArray(),
+    ])
+    const setsBy = Map.groupBy(sets, (s) => s.workoutExerciseId)
+    const wesBy = Map.groupBy(wes, (we) => we.workoutId)
+    return workouts.map((workout) => ({
+      workout,
+      exercises: (wesBy.get(workout.id) ?? [])
+        .sort(byOrder)
+        .map((we) => ({ ...we, sets: (setsBy.get(we.id) ?? []).sort(byOrder) })),
+    }))
+  })
+}
+
+/** その種目を行った完了済みの回を、その種目の分だけ読む */
+async function historyOf(exerciseId: string, exceptWorkoutId: string): Promise<Session[]> {
+  const wes = await db.workoutExercises.where({ exerciseId }).toArray()
+  const workouts = await db.workouts.bulkGet([...new Set(wes.map((we) => we.workoutId))])
+  const sets = await db.sets.where('workoutExerciseId').anyOf(wes.map((we) => we.id)).toArray()
+  const setsBy = Map.groupBy(sets, (s) => s.workoutExerciseId)
+  const full = workouts
+    .filter((w): w is Workout => w?.status === 'done' && w.id !== exceptWorkoutId)
+    .map((workout) => ({
+      workout,
+      exercises: wes
+        .filter((we) => we.workoutId === workout.id)
+        .map((we) => ({ ...we, sets: (setsBy.get(we.id) ?? []).sort(byOrder) })),
+    }))
+  return sessionsOf(full, exerciseId)
+}
+
+/** この回で更新した自己ベストを、種目ごとに返す */
+export async function getBrokenRecords(workoutId: string, formula: OneRmFormula) {
+  const full = await getFullWorkout(workoutId)
+  if (!full) return []
+  const ids = [...new Set(full.exercises.map((e) => e.exerciseId))]
+  const results = await Promise.all(
+    ids.map(async (exerciseId) => {
+      const [current] = sessionsOf([full], exerciseId)
+      const kinds = current ? brokenRecords(current, await historyOf(exerciseId, workoutId), formula) : []
+      return { exerciseId, name: current?.snapshot.name ?? '', kinds }
+    }),
+  )
+  return results.filter((r) => r.kinds.length > 0)
+}
+
+/** 今完了したセットで、新しく更新になった自己ベスト。同じ回ですでに知らせたものは含めない */
+export async function getRecordsBySet(
+  workoutId: string,
+  exerciseId: string,
+  setId: string,
+  formula: OneRmFormula,
+): Promise<RecordKind[]> {
+  const full = await getFullWorkout(workoutId)
+  const [current] = full ? sessionsOf([full], exerciseId) : []
+  if (!current) return []
+  const history = await historyOf(exerciseId, workoutId)
+  const without = { ...current, sets: current.sets.filter((s) => s.id !== setId) }
+  const before = brokenRecords(without, history, formula)
+  return brokenRecords(current, history, formula).filter((k) => !before.includes(k))
 }
 
 /**

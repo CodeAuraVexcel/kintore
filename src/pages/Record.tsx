@@ -12,6 +12,7 @@ import {
   deleteWorkout,
   finishEditing,
   finishWorkout,
+  getRecordsBySet,
   getFullWorkout,
   getPreviousSets,
   hasValues,
@@ -31,6 +32,7 @@ import {
 import { fmtTime, fromLocalInput, toLocalInput } from '../lib/date'
 import { bestOneRm, sumVolumes, volumeOf } from '../lib/calc'
 import { fmt } from '../lib/number'
+import { RECORD_LABELS } from '../lib/records'
 import { startTimer, stopTimer } from '../lib/restTimer'
 import { go, replace } from '../lib/router'
 import { Button, Labeled, Stepper } from '../ui/controls'
@@ -111,6 +113,9 @@ export function RecordPage({ id }: { id: string }) {
     const position = all.indexOf(current)
     const next = [...all.slice(position + 1), ...all.slice(0, position)].find((x) => !isDone(x.set))
     setSelectedId(next?.set.id ?? null)
+    if (editing) return
+    const updated = await getRecordsBySet(id, item.exerciseId, set.id, settings.oneRmFormula)
+    if (updated.length) toast(`自己ベスト更新:${updated.map((k) => RECORD_LABELS[k]).join('、')}`)
   }
 
   const finish = async () => {
