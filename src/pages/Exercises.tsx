@@ -1,7 +1,7 @@
 import { useLiveQuery } from 'dexie-react-hooks'
 import { useState } from 'react'
 import { db, newId } from '../db/db'
-import { deleteExercise, hasRecords, saveExercise, setExerciseHidden } from '../db/exercises'
+import { deleteExercise, isInUse, saveExercise, setExerciseHidden } from '../db/exercises'
 import { EQUIPMENT, LOAD_TYPES, MUSCLES, type Exercise, type Muscle } from '../db/schema'
 import { parseNumber } from '../lib/number'
 import { back, go } from '../lib/router'
@@ -42,7 +42,7 @@ const newExercise = (): Exercise => ({
 export function ExerciseFormPage({ id }: { id: string }) {
   const data = useLiveQuery(async () => {
     if (id === 'new') return { exercise: newExercise(), used: false }
-    return { exercise: await db.exercises.get(id), used: await hasRecords(id) }
+    return { exercise: await db.exercises.get(id), used: await isInUse(id) }
   }, [id])
   if (!data) return null
   if (!data.exercise) return <Page title="種目">この種目は見つかりませんでした。</Page>
@@ -93,7 +93,7 @@ function ExerciseForm({ initial, used, isNew }: { initial: Exercise; used: boole
   const remove = async () => {
     if (!(await confirmDialog({ title: `「${initial.name}」を削除しますか?`, ok: '削除する', danger: true }))) return
     if (await deleteExercise(form.id)) back()
-    else toast('記録があるため削除できません')
+    else toast('記録かテンプレートで使っているため削除できません')
   }
 
   return (

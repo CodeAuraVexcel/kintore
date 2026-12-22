@@ -1,10 +1,10 @@
-import { ActiveWorkoutExistsError, getActiveWorkout, startWorkout } from '../db/workouts'
+import { ActiveWorkoutExistsError, getActiveWorkout, startWorkout, type StartFrom } from '../db/workouts'
 import { go } from '../lib/router'
 import { confirmDialog } from '../ui/overlay'
 
-export async function startAndOpen(copyFrom?: string) {
+export async function startAndOpen(from?: StartFrom) {
   try {
-    go(`/workout/${await startWorkout(copyFrom)}`)
+    go(`/workout/${await startWorkout(from)}`)
   } catch (e) {
     if (!(e instanceof ActiveWorkoutExistsError)) throw e
     const resume = await confirmDialog({

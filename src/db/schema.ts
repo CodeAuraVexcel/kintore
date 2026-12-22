@@ -34,6 +34,12 @@ export const TIMINGS = {
   other: 'その他',
 } as const
 
+export const FORMULAS = {
+  epley: 'Epley(標準)',
+  brzycki: 'Brzycki',
+} as const
+
+export type OneRmFormula = keyof typeof FORMULAS
 export type Muscle = keyof typeof MUSCLES
 export type Equipment = keyof typeof EQUIPMENT
 export type LoadType = keyof typeof LOAD_TYPES
@@ -70,8 +76,10 @@ export const templateSchema = z.object({
   items: z.array(
     z.object({
       exerciseId: id,
+      /** 本番セットの数 */
       setCount: z.number().int().positive(),
       targetReps: z.number().int().positive().nullable(),
+      /** null なら種目の標準の休憩時間を使う */
       restSec: optionalAmount,
     }),
   ),
@@ -82,6 +90,8 @@ export const workoutSchema = z.object({
   startedAt: iso,
   endedAt: iso.nullable(),
   status: z.enum(['active', 'done']),
+  /** 元にしたテンプレート。後でテンプレートが消えることもある */
+  templateId: id.nullable(),
   templateName: z.string().nullable(),
   /** 開始時点の直近の体重。未登録なら null */
   bodyWeightKg: optionalAmount,
@@ -94,6 +104,8 @@ export const workoutExerciseSchema = z.object({
   exerciseId: id,
   order: z.number(),
   note: z.string(),
+  /** テンプレートで決めた目標回数 */
+  targetReps: z.number().int().positive().nullable(),
   snapshot: exerciseSnapshotSchema,
 })
 
@@ -142,12 +154,16 @@ export const settingsSchema = z.object({
   id: z.literal('app'),
   theme: z.enum(['dark', 'light']),
   showRpe: z.boolean(),
+  heightCm: z.number().positive().nullable(),
+  oneRmFormula: z.enum(keys(FORMULAS)),
+  autoTimer: z.boolean(),
   lastBackupAt: iso.nullable(),
 })
 
 export type ExerciseSnapshot = z.infer<typeof exerciseSnapshotSchema>
 export type Exercise = z.infer<typeof exerciseSchema>
 export type Template = z.infer<typeof templateSchema>
+export type TemplateItem = Template['items'][number]
 export type Workout = z.infer<typeof workoutSchema>
 export type WorkoutExercise = z.infer<typeof workoutExerciseSchema>
 export type SetRecord = z.infer<typeof setSchema>
@@ -159,6 +175,9 @@ export const DEFAULT_SETTINGS: Settings = {
   id: 'app',
   theme: 'dark',
   showRpe: false,
+  heightCm: null,
+  oneRmFormula: 'epley',
+  autoTimer: true,
   lastBackupAt: null,
 }
 
@@ -190,3 +209,10 @@ export const DETAIL_BODY_FIELDS: BodyField[] = [
   { key: 'bodyAge', label: '体内年齢', unit: '歳' },
   { key: 'heartRate', label: '心拍数', unit: '拍/分' },
 ]
+
+/** 形式2で増えた項目と初期値。端末内のデータと旧バックアップの両方の移行に使う。書き換えない */
+export const ADDED_IN_V2 = {
+  workouts: { templateId: null },
+  workoutExercises: { targetReps: null },
+  settings: { heightCm: null, oneRmFormula: 'epley', autoTimer: true },
+} as const

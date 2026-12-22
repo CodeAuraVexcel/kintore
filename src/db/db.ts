@@ -1,5 +1,6 @@
 import Dexie, { type EntityTable } from 'dexie'
 import {
+  ADDED_IN_V2,
   DEFAULT_SETTINGS,
   type BodyMeasurement,
   type Exercise,
@@ -22,7 +23,7 @@ class AppDB extends Dexie {
 
   constructor() {
     super('kintore')
-    // 公開後は書き換えない。変更時は version(2) を足して移行処理を書く。
+    // 公開後は書き換えない。変更時は次の version を足して移行処理を書く。
     this.version(1).stores({
       exercises: 'id',
       templates: 'id',
@@ -31,6 +32,10 @@ class AppDB extends Dexie {
       sets: 'id, workoutExerciseId',
       bodyMeasurements: 'id, measuredAt, workoutId',
       settings: 'id',
+    })
+    this.version(2).upgrade(async (tx) => {
+      for (const [table, added] of Object.entries(ADDED_IN_V2))
+        await tx.table(table).toCollection().modify((row) => Object.assign(row, { ...added, ...row }))
     })
     this.on('populate', (tx) => {
       tx.table('exercises').bulkAdd(SEED_EXERCISES)
@@ -45,7 +50,7 @@ export const newId = () => crypto.randomUUID()
 export const nowIso = () => new Date().toISOString()
 
 export async function getSettings(): Promise<Settings> {
-  return (await db.settings.get('app')) ?? DEFAULT_SETTINGS
+  return { ...DEFAULT_SETTINGS, ...(await db.settings.get('app')) }
 }
 
 export async function updateSettings(patch: Partial<Omit<Settings, 'id'>>) {

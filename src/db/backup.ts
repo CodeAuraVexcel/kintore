@@ -1,6 +1,7 @@
 import { z } from 'zod'
 import { db, getSettings } from './db'
 import {
+  ADDED_IN_V2,
   bodyMeasurementSchema,
   exerciseSchema,
   setSchema,
@@ -11,7 +12,7 @@ import {
 } from './schema'
 
 /** バックアップの形式番号。形を変えたら1つ上げ、migrate に変換を足す */
-export const BACKUP_VERSION = 1
+export const BACKUP_VERSION = 2
 const APP_ID = 'kintore'
 
 const dataSchema = z.object({
@@ -66,9 +67,17 @@ export async function createBackup(): Promise<Backup> {
   })
 }
 
-/** 古い形式を今の形式に直す。今は1だけなので変換はない */
-function migrate(raw: { formatVersion: number }): unknown {
-  return raw
+/** 古い形式を1段ずつ今の形式に直す。中身の検証はこの後で行う */
+function migrate(raw: { formatVersion: number; data?: unknown }): unknown {
+  if (raw.formatVersion >= 2 || typeof raw.data !== 'object' || raw.data === null) return raw
+  const data: Record<string, unknown> = { ...raw.data }
+  for (const [table, added] of Object.entries(ADDED_IN_V2)) {
+    const rows = data[table]
+    data[table] = Array.isArray(rows)
+      ? rows.map((row) => ({ ...added, ...row }))
+      : { ...added, ...(rows as object) }
+  }
+  return { ...raw, formatVersion: 2, data }
 }
 
 export function parseBackup(text: string): Backup {
@@ -78,7 +87,7 @@ export function parseBackup(text: string): Backup {
   } catch {
     throw new BackupError('ファイルを読み取れませんでした。バックアップのファイルか確認してください。')
   }
-  const head = z.object({ app: z.literal(APP_ID), formatVersion: z.number().int() }).loose().safeParse(raw)
+  const head = z.object({ app: z.literal(APP_ID), formatVersion: z.number().int().positive() }).loose().safeParse(raw)
   if (!head.success) throw new BackupError('このアプリのバックアップファイルではありません。')
   if (head.data.formatVersion > BACKUP_VERSION)
     throw new BackupError('新しい版のアプリで作られたファイルです。アプリを更新してから復元してください。')
@@ -105,6 +114,7 @@ function checkReferences(d: BackupData) {
   idSet(d.bodyMeasurements)
   const linked =
     d.workoutExercises.every((we) => workouts.has(we.workoutId) && exercises.has(we.exerciseId)) &&
+    d.templates.every((t) => t.items.every((i) => exercises.has(i.exerciseId))) &&
     d.sets.every((s) => workoutExercises.has(s.workoutExerciseId)) &&
     d.bodyMeasurements.every((m) => m.workoutId === null || workouts.has(m.workoutId)) &&
     d.workouts.filter((w) => w.status === 'active').length <= 1

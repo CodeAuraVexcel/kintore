@@ -47,8 +47,17 @@ export async function hasSameMinute(measuredAt: string, excludeId: string) {
   return hits.some((m) => m.id !== excludeId)
 }
 
+/**
+ * 保存する。体重が未登録のまま始めたトレーニングには、記録中か、紐づく測定のときだけ体重を入れる。
+ * すでに体重が入っている過去の記録は変えない。
+ */
 export async function saveMeasurement(m: BodyMeasurement) {
-  await db.bodyMeasurements.put(m)
+  await db.transaction('rw', db.bodyMeasurements, db.workouts, async () => {
+    await db.bodyMeasurements.put(m)
+    await db.workouts
+      .filter((w) => w.bodyWeightKg === null && (w.id === m.workoutId || w.status === 'active'))
+      .modify({ bodyWeightKg: m.weightKg })
+  })
 }
 
 export async function deleteMeasurement(id: string) {

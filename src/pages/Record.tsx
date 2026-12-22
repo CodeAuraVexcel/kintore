@@ -1,10 +1,12 @@
 import { useLiveQuery } from 'dexie-react-hooks'
 import { useEffect, useState } from 'react'
 import { getSettings } from '../db/db'
-import type { Exercise, SetRecord } from '../db/schema'
+import type { Exercise, SetRecord, Settings } from '../db/schema'
+import { saveTemplate } from '../db/templates'
 import {
   addExerciseToWorkout,
   addSet,
+  changedTemplate,
   completeSet,
   copyPrevious,
   deleteWorkout,
@@ -27,12 +29,17 @@ import {
   type ExerciseWithSets,
 } from '../db/workouts'
 import { fmtTime, fromLocalInput, toLocalInput } from '../lib/date'
+import { bestOneRm, sumVolumes, volumeOf } from '../lib/calc'
+import { fmt } from '../lib/number'
+import { startTimer, stopTimer } from '../lib/restTimer'
 import { go, replace } from '../lib/router'
 import { Button, Labeled, Stepper } from '../ui/controls'
 import { ExercisePicker } from '../ui/ExercisePicker'
+import { Help } from '../ui/Help'
 import { NoteField } from '../ui/NoteField'
 import { confirmDialog, toast } from '../ui/overlay'
-import { formatSet, setLabels, WEIGHT_LABEL } from '../ui/sets'
+import { formatOneRm, formatSet, setLabels, WEIGHT_LABEL } from '../ui/sets'
+import { FloatingTimer, TimerBar } from '../ui/TimerBar'
 
 interface Item extends ExerciseWithSets {
   previous: SetRecord[]
@@ -60,14 +67,15 @@ export function RecordPage({ id }: { id: string }) {
   const [picking, setPicking] = useState(false)
   const data = useLiveQuery(async () => {
     const full = await getFullWorkout(id)
-    if (!full) return { full: null, items: [], showRpe: false }
+    const settings = await getSettings()
+    if (!full) return { full: null, items: [], settings }
     const items: Item[] = await Promise.all(
       full.exercises.map(async (we) => ({
         ...we,
         previous: await getPreviousSets(we.exerciseId, we.snapshot.loadType, full.workout),
       })),
     )
-    return { full, items, showRpe: (await getSettings()).showRpe }
+    return { full, items, settings }
   }, [id])
 
   if (!data) return null
@@ -80,7 +88,8 @@ export function RecordPage({ id }: { id: string }) {
     )
 
   const { workout } = data.full
-  const { items } = data
+  const { items, settings } = data
+  const volume = sumVolumes(items.map((i) => volumeOf(i.sets, i.snapshot, workout.bodyWeightKg)))
   const editing = workout.status === 'done'
   const all = items.flatMap((item) => item.sets.map((set, index) => ({ item, set, index })))
   const current = all.find((x) => x.set.id === selectedId) ?? all.find((x) => !isDone(x.set))
@@ -91,13 +100,14 @@ export function RecordPage({ id }: { id: string }) {
     const missing = await completeSet(
       set.id,
       item.snapshot.loadType,
-      suggestValues(item.sets, item.previous, index, item.snapshot.loadType),
+      suggestValues(item.sets, item.previous, index, item.snapshot.loadType, item.targetReps),
       editing ? (workout.endedAt ?? undefined) : undefined,
     )
     if (missing) {
       const label = { weight: WEIGHT_LABEL[item.snapshot.loadType], reps: '回数', seconds: '秒数' }[missing]
       return toast(`${label}を入力してください`)
     }
+    if (!editing && settings.autoTimer) startTimer(item.snapshot.restSec)
     const position = all.indexOf(current)
     const next = [...all.slice(position + 1), ...all.slice(0, position)].find((x) => !isDone(x.set))
     setSelectedId(next?.set.id ?? null)
@@ -127,11 +137,23 @@ export function RecordPage({ id }: { id: string }) {
       cancel: '続ける',
     })
     if (!ok) return
+    const template = await changedTemplate(id)
+    const apply =
+      template &&
+      (await confirmDialog({
+        title: `「${template.name}」を更新しますか?`,
+        body: 'トレーニング中に種目、順番、セット数を変えました。次回からこの内容にできます。',
+        ok: '更新する',
+        cancel: '更新しない',
+      }))
     await finishWorkout(id)
+    if (apply) await saveTemplate(template)
+    stopTimer()
     replace(`/workout/${id}/result`)
   }
 
   const discardWorkout = async () => {
+    stopTimer()
     replace('/')
     await deleteWorkout(id)
   }
@@ -141,7 +163,13 @@ export function RecordPage({ id }: { id: string }) {
     await addExerciseToWorkout(id, exercise)
   }
 
-  if (picking) return <ExercisePicker onPick={add} onClose={() => setPicking(false)} />
+  if (picking)
+    return (
+      <>
+        <ExercisePicker onPick={add} onClose={() => setPicking(false)} />
+        <FloatingTimer />
+      </>
+    )
 
   return (
     <div className="fixed inset-x-0 mx-auto flex max-w-xl flex-col bg-bg" style={area}>
@@ -153,9 +181,16 @@ export function RecordPage({ id }: { id: string }) {
         >
           ‹
         </button>
-        <h1 className="flex-1 truncate font-bold">
-          {editing ? '記録を修正' : `記録中(${fmtTime(workout.startedAt)} 開始)`}
-        </h1>
+        <div className="min-w-0 flex-1">
+          <h1 className="truncate font-bold">
+            {editing ? '記録を修正' : (workout.templateName ?? '記録中')}
+            {!editing && <span className="ml-2 text-sm font-normal text-sub">{fmtTime(workout.startedAt)}開始</span>}
+          </h1>
+          <p className="flex items-center text-sm text-sub tabular-nums">
+            総挙上量 {fmt(volume.kg, 0)}kg
+            <Help topic="volume" />
+          </p>
+        </div>
         <Button variant="ghost" onClick={finish}>
           {editing ? '修正を終える' : '終了'}
         </Button>
@@ -168,6 +203,9 @@ export function RecordPage({ id }: { id: string }) {
           <ExerciseCard
             key={item.id}
             item={item}
+            bodyWeightKg={workout.bodyWeightKg}
+            formula={settings.oneRmFormula}
+            active={!editing}
             isFirst={i === 0}
             isLast={i === items.length - 1}
             selectedSetId={current?.set.id}
@@ -205,13 +243,14 @@ export function RecordPage({ id }: { id: string }) {
         )}
       </main>
 
+      {!editing && <TimerBar />}
       {current ? (
         <SetDock
           key={current.set.id}
           item={current.item}
           set={current.set}
           index={current.index}
-          showRpe={data.showRpe}
+          showRpe={settings.showRpe}
           onComplete={complete}
           onNext={() => setSelectedId(null)}
         />
@@ -265,12 +304,18 @@ function TimeEditor({ workout }: { workout: { id: string; startedAt: string; end
 
 function ExerciseCard({
   item,
+  bodyWeightKg,
+  formula,
+  active,
   isFirst,
   isLast,
   selectedSetId,
   onSelect,
 }: {
   item: Item
+  bodyWeightKg: number | null
+  formula: Settings['oneRmFormula']
+  active: boolean
   isFirst: boolean
   isLast: boolean
   selectedSetId: string | undefined
@@ -280,6 +325,8 @@ function ExerciseCard({
   const { snapshot, sets, previous } = item
   const labels = setLabels(sets)
   const matched = matchPrevious(sets, previous)
+  const oneRm = bestOneRm(sets, snapshot, bodyWeightKg, formula)
+  const needsBodyWeight = active && volumeOf(sets, snapshot, bodyWeightKg).missingBodyWeight
   return (
     <section className="card p-3!" aria-label={snapshot.name}>
       <div className="flex items-center">
@@ -315,6 +362,22 @@ function ExerciseCard({
         </div>
       )}
       {!menu && item.note && <p className="mb-2 px-1 text-sm whitespace-pre-line text-sub">{item.note}</p>}
+      {(oneRm || item.targetReps) && (
+        <p className="flex min-h-6 items-center px-1 text-sm text-sub tabular-nums">
+          {item.targetReps && <span className="mr-3">目標 {item.targetReps}回</span>}
+          {oneRm && (
+            <>
+              推定1RM {formatOneRm(oneRm, snapshot)}
+              <Help topic="oneRm" />
+            </>
+          )}
+        </p>
+      )}
+      {needsBodyWeight && (
+        <a href="#/body/new" className="flex min-h-12 items-center px-1 text-sm text-accent underline">
+          体重を登録すると、この種目の挙上量を計算できます
+        </a>
+      )}
       <ul className="space-y-1">
         {sets.map((s, i) => {
           const prev = matched[i]
@@ -377,7 +440,7 @@ function SetDock({
   onNext: () => void
 }) {
   const { loadType, increment, name, unilateral } = item.snapshot
-  const suggested = suggestValues(item.sets, item.previous, index, loadType)
+  const suggested = suggestValues(item.sets, item.previous, index, loadType, item.targetReps)
   const prev = matchPrevious(item.sets, item.previous)[index]
   const done = isDone(set)
   const label = setLabels(item.sets)[index]

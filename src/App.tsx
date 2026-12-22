@@ -1,9 +1,13 @@
 import { useLiveQuery } from 'dexie-react-hooks'
 import { useEffect, type ReactNode } from 'react'
 import { getSettings } from './db/db'
+import { getActiveWorkout } from './db/workouts'
 import { requestPersist } from './lib/device'
+import { useRestTimer, useTimerSpace } from './lib/restTimer'
 import { usePath } from './lib/router'
+import { enableSoundOnTap } from './lib/sound'
 import { applyUpdate, useUpdateReady } from './lib/updates'
+import { useWakeLock } from './lib/wakeLock'
 import { AnalysisPage } from './pages/Analysis'
 import { BackupPage } from './pages/Backup'
 import { BodyFormPage } from './pages/BodyForm'
@@ -12,9 +16,11 @@ import { HistoryPage } from './pages/History'
 import { HomePage } from './pages/Home'
 import { RecordPage } from './pages/Record'
 import { SettingsPage } from './pages/Settings'
+import { TemplateFormPage, TemplatesPage } from './pages/Templates'
 import { WorkoutDetailPage, WorkoutResultPage } from './pages/WorkoutDetail'
 import { Button } from './ui/controls'
 import { Overlays } from './ui/overlay'
+import { FloatingTimer, TimerBar } from './ui/TimerBar'
 
 const TABS = [
   { path: '/', label: 'ホーム', icon: 'M3 11.5 12 4l9 7.5V20h-6v-6H9v6H3z' },
@@ -27,7 +33,7 @@ function TabLayout({ path, children }: { path: string; children: ReactNode }) {
   const updateReady = useUpdateReady()
   return (
     <>
-      <main className="mx-auto flex min-h-dvh max-w-xl flex-col gap-4 px-4 pt-[calc(env(safe-area-inset-top)+16px)] pb-[calc(env(safe-area-inset-bottom)+88px)]">
+      <main className="mx-auto flex min-h-dvh max-w-xl flex-col gap-4 px-4 pt-[calc(env(safe-area-inset-top)+16px)] pb-[calc(env(safe-area-inset-bottom)+88px+var(--timer-space,0px))]">
         {updateReady && (
           <div className="card flex items-center justify-between gap-3">
             <span>新しい版があります</span>
@@ -39,6 +45,7 @@ function TabLayout({ path, children }: { path: string; children: ReactNode }) {
         {children}
       </main>
       <nav className="fixed inset-x-0 bottom-0 z-20 border-t border-line bg-surface pb-[env(safe-area-inset-bottom)]">
+        <TimerBar />
         <div className="mx-auto grid max-w-xl grid-cols-4">
           {TABS.map((t) => (
             <a
@@ -69,6 +76,12 @@ function Route({ path }: { path: string }) {
       return <BodyFormPage key={path} id={id} workoutId={new URLSearchParams(query).get('workout')} />
     case 'exercises':
       return id ? <ExerciseFormPage key={id} id={id} /> : <ExercisesPage />
+    case 'templates':
+      return id ? (
+        <TemplateFormPage key={path} id={id} from={new URLSearchParams(query).get('from')} />
+      ) : (
+        <TemplatesPage />
+      )
     case 'backup':
       return <BackupPage />
     case 'history':
@@ -99,8 +112,15 @@ function Route({ path }: { path: string }) {
   }
 }
 
+const isTabPath = (path: string) => /^\/(history(\/body)?|analysis|settings)?$/.test(path)
+const isRecordPath = (path: string) => /^\/workout\/[^/]+$/.test(path)
+
 export function App() {
   const path = usePath()
+  const active = useLiveQuery(getActiveWorkout)
+  useWakeLock(!!active)
+  useEffect(enableSoundOnTap, [])
+  useTimerSpace(useRestTimer() !== null)
   const theme = useLiveQuery(async () => (await getSettings()).theme)
   useEffect(() => {
     void requestPersist()
@@ -116,6 +136,7 @@ export function App() {
   return (
     <>
       <Route path={path} />
+      {!isTabPath(path) && !isRecordPath(path) && <FloatingTimer />}
       <Overlays />
     </>
   )

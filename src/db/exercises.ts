@@ -1,8 +1,10 @@
 import { db } from './db'
 import { exerciseSnapshotSchema, type Exercise } from './schema'
 
-export const hasRecords = async (exerciseId: string) =>
-  (await db.workoutExercises.where({ exerciseId }).count()) > 0
+/** 記録かテンプレートで使われているか */
+export const isInUse = async (exerciseId: string) =>
+  (await db.workoutExercises.where({ exerciseId }).count()) > 0 ||
+  (await db.templates.filter((t) => t.items.some((i) => i.exerciseId === exerciseId)).count()) > 0
 
 /** 種目を保存する。記録中のトレーニングにだけ反映し、過去の記録は変えない */
 export async function saveExercise(exercise: Exercise) {
@@ -30,10 +32,10 @@ export async function setExerciseHidden(id: string, hidden: boolean) {
   await db.exercises.update(id, { hidden })
 }
 
-/** 記録がない種目だけ削除できる。削除したら true */
+/** 使われていない種目だけ削除できる。削除したら true */
 export async function deleteExercise(id: string) {
-  return db.transaction('rw', db.exercises, db.workoutExercises, async () => {
-    if (await hasRecords(id)) return false
+  return db.transaction('rw', db.exercises, db.workoutExercises, db.templates, async () => {
+    if (await isInUse(id)) return false
     await db.exercises.delete(id)
     return true
   })

@@ -5,7 +5,8 @@ interface ConfirmOptions {
   title: string
   body?: string
   ok: string
-  cancel?: string
+  /** null なら閉じるボタンだけにする */
+  cancel?: string | null
   danger?: boolean
 }
 interface ToastState {
@@ -38,6 +39,9 @@ export const confirmDialog = (options: ConfirmOptions) =>
     state.confirm?.resolve(false)
     set({ confirm: { ...options, resolve } })
   })
+
+export const infoDialog = (title: string, body: string) =>
+  confirmDialog({ title, body, ok: '閉じる', cancel: null })
 
 let toastId = 0
 export function toast(text: string, undo?: () => Promise<void>) {
@@ -95,8 +99,8 @@ function ConfirmView({ title, body, ok, cancel = 'やめる', danger, resolve }:
     >
       <h2 className="text-lg font-bold">{title}</h2>
       {body && <p className="mt-2 whitespace-pre-line text-sub">{body}</p>}
-      <div className="mt-5 grid grid-cols-2 gap-3">
-        <Button onClick={() => close(false)}>{cancel}</Button>
+      <div className={`mt-5 grid gap-3 ${cancel === null ? '' : 'grid-cols-2'}`}>
+        {cancel !== null && <Button onClick={() => close(false)}>{cancel}</Button>}
         <Button variant={danger ? 'danger' : 'primary'} onClick={() => close(true)}>
           {ok}
         </Button>

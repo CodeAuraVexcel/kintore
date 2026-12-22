@@ -25,7 +25,7 @@ export function Button({
 
 export function Page({ title, right, children }: { title: string; right?: ReactNode; children: ReactNode }) {
   return (
-    <div className="mx-auto max-w-xl px-4 pb-[calc(env(safe-area-inset-bottom)+24px)]">
+    <div className="mx-auto max-w-xl px-4 pb-[calc(env(safe-area-inset-bottom)+24px+var(--timer-space,0px))]">
       <header className="sticky top-0 z-10 -mx-4 flex items-center gap-1 bg-bg px-2 pt-[env(safe-area-inset-top)]">
         <button aria-label="戻る" onClick={back} className="min-h-14 min-w-12 text-2xl text-accent">
           ‹

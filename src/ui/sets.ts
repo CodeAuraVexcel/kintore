@@ -1,4 +1,5 @@
 import type { ExerciseSnapshot, LoadType, SetRecord } from '../db/schema'
+import type { OneRm } from '../lib/calc'
 import { fmt } from '../lib/number'
 
 export const WEIGHT_LABEL: Record<LoadType, string> = {
@@ -30,3 +31,6 @@ export function setLabels(sets: SetRecord[]) {
   let n = 0
   return sets.map((s) => (s.kind === 'warmup' ? 'W' : String(++n)))
 }
+
+export const formatOneRm = (rm: OneRm, { loadType }: Pick<ExerciseSnapshot, 'loadType'>) =>
+  `${loadType === 'dumbbell' ? '片手' : ''}${fmt(rm.kg, 1)}kg${rm.isReference ? '(参考値)' : ''}`

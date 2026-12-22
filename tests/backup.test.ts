@@ -2,6 +2,7 @@ import { beforeEach, expect, test } from 'vitest'
 import { createBackup, parseBackup, restoreMerge, restoreReplace } from '../src/db/backup'
 import { db, updateSettings } from '../src/db/db'
 import { addSet, completeSet, getActiveWorkout, startWorkout, updateSet } from '../src/db/workouts'
+import { saveTemplate } from '../src/db/templates'
 import { addExercise, BENCH, doneWorkout, measurement, PULLUP, resetDb } from './helpers'
 
 beforeEach(resetDb)
@@ -12,6 +13,11 @@ async function fill() {
     measurement('2026-12-01T11:10:00.000Z', 70.35, { workoutId: id, bodyFatPct: 18.2, bodyType: '標準' }),
   )
   await updateSettings({ theme: 'light', showRpe: true })
+  await saveTemplate({
+    id: crypto.randomUUID(),
+    name: '背中の日',
+    items: [{ exerciseId: PULLUP, setCount: 4, targetReps: 8, restSec: null }],
+  })
   const active = await startWorkout()
   const we = await addExercise(active, PULLUP)
   await updateSet(we.sets[0]!.id, { reps: 5 })

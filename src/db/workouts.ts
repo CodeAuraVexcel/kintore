@@ -1,10 +1,14 @@
+import { sumVolumes, volumeOf } from '../lib/calc'
 import { roundTo } from '../lib/number'
 import { db, newId, nowIso } from './db'
 import {
   exerciseSnapshotSchema,
   type Exercise,
+  type ExerciseSnapshot,
   type LoadType,
   type SetRecord,
+  type Template,
+  type TemplateItem,
   type Workout,
   type WorkoutExercise,
 } from './schema'
@@ -20,7 +24,7 @@ export type SetValues = Pick<SetRecord, 'weight' | 'reps' | 'seconds'>
 export type SetField = keyof SetValues
 
 const DEFAULT_SET_COUNT = 3
-const workoutTables = [db.workouts, db.workoutExercises, db.sets, db.exercises, db.bodyMeasurements]
+const workoutTables = [db.templates, db.workouts, db.workoutExercises, db.sets, db.exercises, db.bodyMeasurements]
 const byOrder = (a: { order: number }, b: { order: number }) => a.order - b.order
 
 export const isDone = (s: SetRecord) => s.completedAt !== null
@@ -52,15 +56,21 @@ export async function listDoneWorkouts() {
   return all.filter((w) => w.status === 'done')
 }
 
+export interface PreviousRecord {
+  sets: SetRecord[]
+  snapshot: ExerciseSnapshot
+  bodyWeightKg: number | null
+}
+
 /**
  * 前回の完了済みセット。before より前に始めた完了済みトレーニングのうち、
  * その種目で1セット以上完了している直近のもの。テンプレートの違いは問わない。
  */
-export async function getPreviousSets(
+export async function getPreviousRecord(
   exerciseId: string,
   loadType: LoadType,
   before: { id: string; startedAt: string },
-): Promise<SetRecord[]> {
+): Promise<PreviousRecord | null> {
   const wes = (await db.workoutExercises.where({ exerciseId }).toArray()).filter(
     (we) => we.workoutId !== before.id && we.snapshot.loadType === loadType,
   )
@@ -71,10 +81,13 @@ export async function getPreviousSets(
   for (const w of candidates) {
     const own = wes.filter((we) => we.workoutId === w.id).sort(byOrder)
     const sets = (await Promise.all(own.map((we) => setsOf(we.id)))).flat().filter(isDone)
-    if (sets.length) return sets
+    if (sets.length) return { sets, snapshot: own[0]!.snapshot, bodyWeightKg: w.bodyWeightKg }
   }
-  return []
+  return null
 }
+
+export const getPreviousSets = async (...args: Parameters<typeof getPreviousRecord>) =>
+  (await getPreviousRecord(...args))?.sets ?? []
 
 /** 同じ種類(本番/ウォームアップ)の中で何番目かをそろえて、前回のセットを対応させる */
 export function matchPrevious(sets: SetRecord[], previous: SetRecord[]): (SetRecord | null)[] {
@@ -84,13 +97,14 @@ export function matchPrevious(sets: SetRecord[], previous: SetRecord[]): (SetRec
 
 /**
  * 薄く表示し、未入力のまま完了したときに記録する値。
- * 前回の同じセット → なければ今回の1つ前の同じ種類のセット。
+ * 前回の同じセット → なければ今回の1つ前の同じ種類のセット → 回数だけはテンプレートの目標。
  */
 export function suggestValues(
   sets: SetRecord[],
   previous: SetRecord[],
   index: number,
   loadType: LoadType,
+  targetReps: number | null = null,
 ): SetValues {
   const set = sets[index]
   const prev = matchPrevious(sets, previous)[index]
@@ -98,13 +112,16 @@ export function suggestValues(
   const source = prev ?? above
   const suggested = {
     weight: source?.weight ?? null,
-    reps: source?.reps ?? null,
+    reps: source?.reps ?? (loadType === 'time' ? null : targetReps),
     seconds: source?.seconds ?? null,
   }
   // 自重種目は加重なし(0kg)が普通なので、手がかりがなければ0とする
   if (loadType === 'bodyweight') suggested.weight ??= 0
   return suggested
 }
+
+export const workoutVolume = ({ workout, exercises }: FullWorkout) =>
+  sumVolumes(exercises.map((e) => volumeOf(e.sets, e.snapshot, workout.bodyWeightKg)))
 
 // ---- トレーニング ----
 
@@ -115,18 +132,22 @@ export async function latestWeightAt(at: string) {
   return m?.weightKg ?? null
 }
 
-/** 新しく始める。copyFrom があれば、その回の種目と値を入力済みの状態で用意する */
-export async function startWorkout(copyFrom?: string): Promise<string> {
+export type StartFrom = { workoutId: string } | { templateId: string }
+
+/** 新しく始める。過去のトレーニングからなら値も入力済みにし、テンプレートからなら空のセットを用意する */
+export async function startWorkout(from?: StartFrom): Promise<string> {
   return db.transaction('rw', workoutTables, async () => {
     if (await getActiveWorkout()) throw new ActiveWorkoutExistsError()
     const startedAt = nowIso()
-    const source = copyFrom ? await getFullWorkout(copyFrom) : null
+    const source = from && 'workoutId' in from ? await getFullWorkout(from.workoutId) : null
+    const template = from && 'templateId' in from ? await db.templates.get(from.templateId) : undefined
     const workout: Workout = {
       id: newId(),
       startedAt,
       endedAt: null,
       status: 'active',
-      templateName: source?.workout.templateName ?? null,
+      templateId: template?.id ?? null,
+      templateName: template?.name ?? source?.workout.templateName ?? null,
       bodyWeightKg: await latestWeightAt(startedAt),
       note: '',
     }
@@ -140,6 +161,7 @@ export async function startWorkout(copyFrom?: string): Promise<string> {
         exerciseId: we.exerciseId,
         order,
         note: '',
+        targetReps: we.targetReps,
         snapshot: exercise ? exerciseSnapshotSchema.parse(exercise) : we.snapshot,
       })
       const sameType = !exercise || exercise.loadType === we.snapshot.loadType
@@ -149,6 +171,10 @@ export async function startWorkout(copyFrom?: string): Promise<string> {
           ...(sameType && { weight: s.weight, reps: s.reps, seconds: s.seconds }),
         })),
       )
+    }
+    for (const item of template?.items ?? []) {
+      const exercise = await db.exercises.get(item.exerciseId)
+      if (exercise) await addExerciseToWorkout(workout.id, exercise, item)
     }
     return workout.id
   })
@@ -194,6 +220,38 @@ export async function deleteWorkout(workoutId: string) {
   })
 }
 
+// ---- テンプレートへの反映 ----
+
+/** トレーニングの構成をテンプレートの項目にする。目標回数と休憩は base の同じ種目から引き継ぐ */
+export function toTemplateItems(exercises: ExerciseWithSets[], base: TemplateItem[] = []): TemplateItem[] {
+  const rest = [...base]
+  return exercises.flatMap((we) => {
+    const setCount = we.sets.filter((s) => s.kind === 'work').length
+    if (setCount === 0) return []
+    const at = rest.findIndex((i) => i.exerciseId === we.exerciseId)
+    const found = at < 0 ? undefined : rest.splice(at, 1)[0]
+    return {
+      exerciseId: we.exerciseId,
+      setCount,
+      targetReps: found?.targetReps ?? null,
+      restSec: found?.restSec ?? null,
+    }
+  })
+}
+
+/**
+ * 記録中に種目、順番、セット数を変えていたら、反映後のテンプレートを返す。変えていなければ null。
+ * 空のセットが片づく前、つまり finishWorkout の前に呼ぶ。
+ */
+export async function changedTemplate(workoutId: string): Promise<Template | null> {
+  const full = await getFullWorkout(workoutId)
+  const template = full?.workout.templateId ? await db.templates.get(full.workout.templateId) : undefined
+  if (!full || !template) return null
+  const items = toTemplateItems(full.exercises, template.items)
+  const shape = (list: TemplateItem[]) => list.map((i) => `${i.exerciseId}:${i.setCount}`).join()
+  return items.length === 0 || shape(items) === shape(template.items) ? null : { ...template, items }
+}
+
 // ---- 種目 ----
 
 const blankSet = (workoutExerciseId: string, order: number, kind: SetRecord['kind']): SetRecord => ({
@@ -210,8 +268,8 @@ const blankSet = (workoutExerciseId: string, order: number, kind: SetRecord['kin
 
 const nextOrder = (items: { order: number }[]) => Math.max(-1, ...items.map((i) => i.order)) + 1
 
-/** 種目を足す。セット数は前回に合わせる(初めてなら3) */
-export async function addExerciseToWorkout(workoutId: string, exercise: Exercise) {
+/** 種目を足す。セット数は前回に合わせる(初めてなら3)。テンプレートからなら本番のセット数はその指定に従う */
+export async function addExerciseToWorkout(workoutId: string, exercise: Exercise, item?: TemplateItem) {
   await db.transaction('rw', workoutTables, async () => {
     const workout = await db.workouts.get(workoutId)
     if (!workout) return
@@ -224,11 +282,16 @@ export async function addExerciseToWorkout(workoutId: string, exercise: Exercise
       exerciseId: exercise.id,
       order: nextOrder(siblings),
       note: '',
-      snapshot: exerciseSnapshotSchema.parse(exercise),
+      targetReps: item?.targetReps ?? null,
+      snapshot: { ...exerciseSnapshotSchema.parse(exercise), restSec: item?.restSec ?? exercise.restSec },
     })
-    const kinds = previous.length
-      ? previous.map((p) => p.kind)
-      : Array.from({ length: DEFAULT_SET_COUNT }, () => 'work' as const)
+    const workSets = (n: number) => Array.from({ length: n }, () => 'work' as const)
+    const previousKinds = previous.map((p) => p.kind)
+    const kinds = item
+      ? [...previousKinds.filter((k) => k === 'warmup'), ...workSets(item.setCount)]
+      : previousKinds.length
+        ? previousKinds
+        : workSets(DEFAULT_SET_COUNT)
     await db.sets.bulkAdd(kinds.map((kind, i) => blankSet(id, i, kind)))
   })
 }

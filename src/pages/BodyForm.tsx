@@ -8,7 +8,7 @@ import {
   previousMeasurement,
   saveMeasurement,
 } from '../db/body'
-import { db, newId, nowIso } from '../db/db'
+import { db, getSettings, newId, nowIso } from '../db/db'
 import {
   DETAIL_BODY_FIELDS,
   MAIN_BODY_FIELDS,
@@ -16,10 +16,12 @@ import {
   type BodyField,
   type BodyMeasurement,
 } from '../db/schema'
+import { bodyComposition, type BodyValue } from '../lib/calc'
 import { fmtDateTime, fromLocalInput, toLocalInput } from '../lib/date'
 import { fmt, parseNumber } from '../lib/number'
 import { replace } from '../lib/router'
 import { Button, Labeled, Page, Segmented } from '../ui/controls'
+import { Help } from '../ui/Help'
 import { confirmDialog, toast } from '../ui/overlay'
 
 const ALL_FIELDS = [...MAIN_BODY_FIELDS, ...DETAIL_BODY_FIELDS]
@@ -154,6 +156,7 @@ function BodyForm({ initial, workoutId }: { initial: BodyMeasurement | null; wor
           </label>
         </div>
       </details>
+      <Composition text={text} />
       {initial && (
         <Button variant="danger" className="w-full" onClick={remove}>
           削除
@@ -163,5 +166,53 @@ function BodyForm({ initial, workoutId }: { initial: BodyMeasurement | null; wor
         保存
       </Button>
     </Page>
+  )
+}
+
+/** 入力中の値から出す計算値。保存はしない */
+function Composition({ text }: { text: Record<string, string> }) {
+  const heightCm = useLiveQuery(async () => (await getSettings()).heightCm)
+  const num = (key: BodyField['key']) => parseNumber(text[key] ?? '') ?? null
+  const weightKg = num('weightKg')
+  if (!weightKg || heightCm === undefined) return null
+  const { fatMass, leanMass, ffmi } = bodyComposition(
+    {
+      weightKg,
+      bodyFatPct: num('bodyFatPct'),
+      bodyFatMassKg: num('bodyFatMassKg'),
+      leanBodyMassKg: num('leanBodyMassKg'),
+    },
+    heightCm,
+  )
+  if (!leanMass) return null
+  const row = (label: string, topic: 'fatMass' | 'leanMass', v: BodyValue) => (
+    <div className="flex items-center">
+      <dt>{label}</dt>
+      <Help topic={topic} />
+      <dd className="ml-auto text-right font-bold tabular-nums">
+        {fmt(v.value, 1)}kg
+        <span className="ml-2 text-sm font-normal text-sub">{v.measured ? '測定値' : '計算値'}</span>
+      </dd>
+    </div>
+  )
+  return (
+    <dl className="card space-y-3" aria-label="計算した値">
+      {fatMass && row('体脂肪量', 'fatMass', fatMass)}
+      {row('除脂肪体重', 'leanMass', leanMass)}
+      <div className="flex items-center">
+        <dt>FFMI</dt>
+        <Help topic="ffmi" />
+        <dd className="ml-auto text-right font-bold tabular-nums">
+          {ffmi !== null ? (
+            <>
+              {fmt(ffmi, 1)}
+              <span className="ml-2 text-sm font-normal text-sub">計算値</span>
+            </>
+          ) : (
+            <span className="text-sm font-normal text-sub">設定で身長を入れると表示します</span>
+          )}
+        </dd>
+      </div>
+    </dl>
   )
 }

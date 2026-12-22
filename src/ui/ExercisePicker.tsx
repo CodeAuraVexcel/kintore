@@ -62,7 +62,7 @@ export function ExerciseList({
 export function ExercisePicker({ onPick, onClose }: { onPick: (e: Exercise) => void; onClose: () => void }) {
   const exercises = useLiveQuery(() => db.exercises.filter((e) => !e.hidden).toArray())
   return (
-    <div className="mx-auto max-w-xl px-4 pb-[calc(env(safe-area-inset-bottom)+24px)]">
+    <div className="mx-auto max-w-xl px-4 pb-[calc(env(safe-area-inset-bottom)+24px+var(--timer-space,0px))]">
       <header className="sticky top-0 z-10 flex items-center justify-between bg-bg pt-[env(safe-area-inset-top)]">
         <h1 className="text-lg font-bold">種目を選ぶ</h1>
         <Button variant="ghost" onClick={onClose}>

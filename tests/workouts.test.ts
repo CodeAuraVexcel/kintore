@@ -132,7 +132,7 @@ test('開始時の体重を保存し、後から体重を足しても変えな�
 
 test('同じ内容で開始すると、完了済みセットの値が未完了で入る', async () => {
   const source = await doneWorkout('2026-12-01T10:00:00.000Z', BENCH, [[80, 8], [75, 10]])
-  const id = await startWorkout(source)
+  const id = await startWorkout({ workoutId: source })
   const sets = (await getFullWorkout(id))!.exercises[0]!.sets
   expect(sets.map((s) => [s.weight, s.reps, s.completedAt])).toEqual([[80, 8, null], [75, 10, null]])
 })

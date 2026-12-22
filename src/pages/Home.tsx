@@ -3,12 +3,15 @@ import { useState } from 'react'
 import { listMeasurements } from '../db/body'
 import { getSettings } from '../db/db'
 import { MAIN_BODY_FIELDS } from '../db/schema'
-import { getActiveWorkout, listDoneWorkouts } from '../db/workouts'
+import { listTemplates } from '../db/templates'
+import { getActiveWorkout, getFullWorkout, listDoneWorkouts, workoutVolume } from '../db/workouts'
 import { backupIsDue, fmtDateTime, fmtTime, startOfWeek } from '../lib/date'
+import { sumVolumes } from '../lib/calc'
 import { dismissInstallGuide, needsInstallGuide } from '../lib/device'
 import { fmt, fmtDiff } from '../lib/number'
 import { go } from '../lib/router'
 import { Button } from '../ui/controls'
+import { Help } from '../ui/Help'
 import { startAndOpen } from './actions'
 
 function InstallGuide({ onSkip }: { onSkip: () => void }) {
@@ -32,12 +35,22 @@ function InstallGuide({ onSkip }: { onSkip: () => void }) {
 
 export function HomePage() {
   const [guide, setGuide] = useState(needsInstallGuide)
-  const data = useLiveQuery(async () => ({
-    active: await getActiveWorkout(),
-    done: await listDoneWorkouts(),
-    body: await listMeasurements(),
-    settings: await getSettings(),
-  }))
+  const data = useLiveQuery(async () => {
+    const done = await listDoneWorkouts()
+    const weekStart = startOfWeek(new Date()).toISOString()
+    const week = await Promise.all(
+      done.filter((w) => w.startedAt >= weekStart).map((w) => getFullWorkout(w.id)),
+    )
+    return {
+      active: await getActiveWorkout(),
+      done,
+      weekCount: week.length,
+      weekVolume: sumVolumes(week.filter((w) => w !== null).map(workoutVolume)),
+      templates: await listTemplates(),
+      body: await listMeasurements(),
+      settings: await getSettings(),
+    }
+  })
   if (guide)
     return (
       <InstallGuide
@@ -48,10 +61,8 @@ export function HomePage() {
       />
     )
   if (!data) return null
-  const { active, done, body, settings } = data
+  const { active, done, weekCount, weekVolume, templates, body, settings } = data
   const [latest, before] = body
-  const weekStart = startOfWeek(new Date()).toISOString()
-  const weekCount = done.filter((w) => w.startedAt >= weekStart).length
   const dates = [...done.map((w) => w.startedAt), ...body.map((m) => m.measuredAt)]
 
   return (
@@ -64,9 +75,18 @@ export function HomePage() {
       )}
       <section className="card">
         <h2 className="text-sm text-sub">今週のトレーニング(月曜から)</h2>
-        <p className="mt-1">
-          <span className="text-4xl font-bold tabular-nums">{weekCount}</span> 回
-        </p>
+        <div className="mt-1 grid grid-cols-2 gap-4">
+          <p>
+            <span className="text-4xl font-bold tabular-nums">{weekCount}</span> 回
+          </p>
+          <p>
+            <span className="flex items-center text-sm text-sub">
+              総挙上量
+              <Help topic="volume" />
+            </span>
+            <span className="text-3xl font-bold tabular-nums">{fmt(weekVolume.kg, 0)}</span> kg
+          </p>
+        </div>
       </section>
       <section className="card">
         <h2 className="text-sm text-sub">最新の体組成</h2>
@@ -81,7 +101,9 @@ export function HomePage() {
                   <div key={key}>
                     <dt className="text-sm text-sub">{label}</dt>
                     <dd>
-                      <span className="text-3xl font-bold tabular-nums">{value === null ? '—' : fmt(value)}</span>
+                      <span className="text-3xl font-bold tabular-nums">
+                        {value === null ? '—' : fmt(value)}
+                      </span>
                       {value !== null && <span className="ml-1">{unit}</span>}
                       {value !== null && prev != null && (
                         <span className="block text-sm text-sub">前回差 {fmtDiff(value - prev)}</span>
@@ -101,13 +123,37 @@ export function HomePage() {
           体組成を入力
         </Button>
         {active ? (
-          <Button variant="primary" className="min-h-16 w-full text-lg" onClick={() => go(`/workout/${active.id}`)}>
+          <Button
+            variant="primary"
+            className="min-h-16 w-full text-lg"
+            onClick={() => go(`/workout/${active.id}`)}
+          >
             記録を再開({fmtTime(active.startedAt)} 開始)
           </Button>
         ) : (
-          <Button variant="primary" className="min-h-16 w-full text-lg" onClick={() => startAndOpen()}>
-            トレーニングを始める
-          </Button>
+          <>
+            {templates.length > 0 && (
+              <div role="group" aria-label="テンプレートから始める" className="grid grid-cols-2 gap-3">
+                {templates.map((t) => (
+                  <Button
+                    key={t.id}
+                    variant="primary"
+                    className="min-h-16"
+                    onClick={() => startAndOpen({ templateId: t.id })}
+                  >
+                    {t.name}
+                  </Button>
+                ))}
+              </div>
+            )}
+            <Button
+              variant={templates.length ? 'plain' : 'primary'}
+              className="min-h-16 w-full text-lg"
+              onClick={() => startAndOpen()}
+            >
+              {templates.length ? '空のメニューで始める' : 'トレーニングを始める'}
+            </Button>
+          </>
         )}
       </div>
     </>
