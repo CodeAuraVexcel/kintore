@@ -1,0 +1,78 @@
+import type { Equipment, Exercise, LoadType, Muscle } from './schema'
+
+type Row = [
+  no: number,
+  name: string,
+  primary: Muscle,
+  secondary: Muscle[],
+  equipment: Equipment,
+  loadType: LoadType,
+  extra?: Partial<Pick<Exercise, 'unilateral' | 'bodyweightFactor' | 'increment' | 'restSec'>>,
+]
+
+// 番号はIDの一部。一度公開した番号は変更・再利用しない。
+const ROWS: Row[] = [
+  [1, 'ベンチプレス', 'chest', ['arms', 'shoulders'], 'barbell', 'total', { restSec: 120 }],
+  [2, 'インクラインベンチプレス', 'chest', ['shoulders', 'arms'], 'barbell', 'total', { restSec: 120 }],
+  [3, 'ダンベルプレス', 'chest', ['arms', 'shoulders'], 'dumbbell', 'dumbbell'],
+  [4, 'インクラインダンベルプレス', 'chest', ['shoulders', 'arms'], 'dumbbell', 'dumbbell'],
+  [5, 'ダンベルフライ', 'chest', [], 'dumbbell', 'dumbbell'],
+  [6, 'チェストプレス', 'chest', ['arms', 'shoulders'], 'machine', 'total'],
+  [7, 'ペックフライ', 'chest', [], 'machine', 'total'],
+  [8, 'ケーブルクロスオーバー', 'chest', [], 'cable', 'total'],
+  [9, '腕立て伏せ', 'chest', ['arms', 'shoulders'], 'bodyweight', 'bodyweight', { bodyweightFactor: 0.65 }],
+  [10, 'ディップス', 'chest', ['arms', 'shoulders'], 'bodyweight', 'bodyweight'],
+  [11, 'デッドリフト', 'back', ['legs', 'core'], 'barbell', 'total', { restSec: 180 }],
+  [12, '懸垂', 'back', ['arms'], 'bodyweight', 'bodyweight', { restSec: 120 }],
+  [13, 'アシスト懸垂', 'back', ['arms'], 'machine', 'assisted'],
+  [14, 'ラットプルダウン', 'back', ['arms'], 'cable', 'total'],
+  [15, 'ベントオーバーロウ', 'back', ['arms'], 'barbell', 'total', { restSec: 120 }],
+  [16, 'ワンハンドダンベルロウ', 'back', ['arms'], 'dumbbell', 'dumbbell', { unilateral: true }],
+  [17, 'シーテッドロウ', 'back', ['arms'], 'cable', 'total'],
+  [18, 'Tバーロウ', 'back', ['arms'], 'machine', 'total'],
+  [19, 'バックエクステンション', 'back', ['legs'], 'bodyweight', 'bodyweight', { bodyweightFactor: 0.5 }],
+  [20, 'バーベルショルダープレス', 'shoulders', ['arms'], 'barbell', 'total', { restSec: 120 }],
+  [21, 'ダンベルショルダープレス', 'shoulders', ['arms'], 'dumbbell', 'dumbbell'],
+  [22, 'マシンショルダープレス', 'shoulders', ['arms'], 'machine', 'total'],
+  [23, 'サイドレイズ', 'shoulders', [], 'dumbbell', 'dumbbell', { increment: 1 }],
+  [24, 'フロントレイズ', 'shoulders', [], 'dumbbell', 'dumbbell', { increment: 1 }],
+  [25, 'リアデルトフライ', 'shoulders', ['back'], 'machine', 'total'],
+  [26, 'フェイスプル', 'shoulders', ['back'], 'cable', 'total'],
+  [27, 'バーベルカール', 'arms', [], 'barbell', 'total'],
+  [28, 'ダンベルカール', 'arms', [], 'dumbbell', 'dumbbell', { increment: 1 }],
+  [29, 'ハンマーカール', 'arms', [], 'dumbbell', 'dumbbell', { increment: 1 }],
+  [30, 'ケーブルプレスダウン', 'arms', [], 'cable', 'total'],
+  [31, 'スカルクラッシャー', 'arms', [], 'barbell', 'total'],
+  [32, 'ナローベンチプレス', 'arms', ['chest'], 'barbell', 'total', { restSec: 120 }],
+  [33, 'スクワット', 'legs', ['core', 'back'], 'barbell', 'total', { restSec: 180 }],
+  [34, 'レッグプレス', 'legs', [], 'machine', 'total', { restSec: 120, increment: 5 }],
+  [35, 'ルーマニアンデッドリフト', 'legs', ['back'], 'barbell', 'total', { restSec: 120 }],
+  [36, 'レッグエクステンション', 'legs', [], 'machine', 'total'],
+  [37, 'レッグカール', 'legs', [], 'machine', 'total'],
+  [38, 'ブルガリアンスクワット', 'legs', [], 'dumbbell', 'dumbbell'],
+  [39, 'ヒップスラスト', 'legs', [], 'barbell', 'total', { restSec: 120 }],
+  [40, 'カーフレイズ', 'legs', [], 'machine', 'total'],
+  [41, 'プランク', 'core', [], 'bodyweight', 'time', { restSec: 60 }],
+  [42, 'アブドミナルクランチ', 'core', [], 'machine', 'total', { restSec: 60 }],
+  [43, 'ハンギングレッグレイズ', 'core', [], 'bodyweight', 'bodyweight', { bodyweightFactor: 0.5, restSec: 60 }],
+  [44, 'ケーブルクランチ', 'core', [], 'cable', 'total', { restSec: 60 }],
+]
+
+export const seedId = (no: number) => `00000000-0000-4000-8000-${String(no).padStart(12, '0')}`
+
+export const SEED_EXERCISES: Exercise[] = ROWS.map(
+  ([no, name, primaryMuscle, secondaryMuscles, equipment, loadType, extra]) => ({
+    id: seedId(no),
+    name,
+    primaryMuscle,
+    secondaryMuscles,
+    equipment,
+    loadType,
+    unilateral: false,
+    bodyweightFactor: 1,
+    increment: 2.5,
+    restSec: 90,
+    hidden: false,
+    ...extra,
+  }),
+)

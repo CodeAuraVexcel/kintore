@@ -1,0 +1,13 @@
+node_modules
+dist
+test-results
+playwright-report
+.DS_Store
+*.local
+.claude/settings.local.json
+
+# 個人の記録(バックアップ・CSV)は絶対にコミットしない
+kintore-*.json
+*.csv
+/backups/
+/private/

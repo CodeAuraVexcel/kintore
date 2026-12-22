@@ -1,0 +1,82 @@
+@import 'tailwindcss';
+
+@theme {
+  --color-bg: #0e1013;
+  --color-surface: #191c21;
+  --color-raised: #272b32;
+  --color-line: #363c46;
+  --color-ink: #f3f4f6;
+  --color-sub: #a7aeba;
+  --color-accent: #f4b942;
+  --color-on-accent: #1b1405;
+  --color-danger: #ff8d85;
+}
+
+[data-theme='light'] {
+  --color-bg: #f4f5f7;
+  --color-surface: #ffffff;
+  --color-raised: #e6e9ee;
+  --color-line: #cdd2da;
+  --color-ink: #16181c;
+  --color-sub: #59616e;
+  --color-accent: #8a5a00;
+  --color-on-accent: #ffffff;
+  --color-danger: #b3261e;
+}
+
+@layer base {
+  html {
+    color-scheme: dark;
+    background: var(--color-bg);
+    -webkit-text-size-adjust: 100%;
+  }
+  html[data-theme='light'] {
+    color-scheme: light;
+  }
+  body {
+    background: var(--color-bg);
+    color: var(--color-ink);
+    font-family: -apple-system, BlinkMacSystemFont, 'Hiragino Sans', sans-serif;
+    overscroll-behavior-y: none;
+    -webkit-tap-highlight-color: transparent;
+  }
+  button,
+  a,
+  label {
+    touch-action: manipulation;
+  }
+  button:not(:disabled) {
+    cursor: pointer;
+  }
+  /* 16px未満だとiPhoneが勝手に拡大する */
+  input,
+  select,
+  textarea {
+    font-size: 16px;
+  }
+  input::placeholder {
+    color: var(--color-sub);
+    opacity: 0.75;
+  }
+  :focus-visible {
+    outline: 2px solid var(--color-accent);
+    outline-offset: 2px;
+  }
+}
+
+@utility card {
+  border-radius: 16px;
+  background: var(--color-surface);
+  padding: 16px;
+}
+
+@utility field {
+  width: 100%;
+  min-width: 0;
+  min-height: 48px;
+  border-radius: 12px;
+  border: 1px solid var(--color-line);
+  background: var(--color-bg);
+  padding: 8px 12px;
+  color: var(--color-ink);
+}
